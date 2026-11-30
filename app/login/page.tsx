@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { track } from "@/lib/analytics";
+import { safeCallbackUrl } from "@/lib/login-redirect";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -13,6 +14,14 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // 주소의 ?callbackUrl= 과 ?reason= 은 화면이 뜬 뒤에 읽는다
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("reason") === "watchlist") {
+      setNotice("관심종목은 로그인하면 쓸 수 있어요");
+    }
+  }, []);
+  const nextUrl = () => safeCallbackUrl(new URLSearchParams(window.location.search).get("callbackUrl"));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -31,7 +40,7 @@ export default function LoginPage() {
         setError("아이디 또는 비밀번호가 올바르지 않습니다");
       } else {
         track("Login Completed", { method: "credentials" });
-        router.push("/dashboard/history");
+        router.push(nextUrl());
         router.refresh();
       }
     } catch {
@@ -63,6 +72,10 @@ export default function LoginPage() {
             >
               처음이신가요? 가입하기
             </Link>
+
+            {notice && (
+              <p className="mt-6 rounded-lg bg-accent px-4 py-3 text-sm font-medium text-primary-hover">{notice}</p>
+            )}
 
             {error && (
               <div className="mt-6 px-4 py-3 bg-destructive/10 border border-destructive/30 rounded-lg text-sm text-destructive">
@@ -137,7 +150,7 @@ export default function LoginPage() {
                 type="button"
                 onClick={() => {
                   track("Login Started", { method: "kakao" });
-                  signIn("kakao", { callbackUrl: "/dashboard/history" });
+                  signIn("kakao", { callbackUrl: nextUrl() });
                 }}
                 className="w-full py-3 bg-[#FEE500] text-[#191919] font-medium rounded-lg hover:brightness-95 transition-all flex items-center justify-center gap-2"
               >

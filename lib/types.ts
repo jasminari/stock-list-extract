@@ -36,7 +36,7 @@ export interface DailyCandle {
   close: number;
   /** 거래량(주) */
   volume: number;
-  /** 거래대금(원) */
+  /** 거래대금(백만원 — 키움 일봉 단위) */
   amount: number;
 }
 

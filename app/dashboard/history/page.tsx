@@ -399,7 +399,7 @@ function HistoryContent() {
             conditionName={selectedResult.conditionName}
             date={selectedResult.date}
             title={selectedResult.conditionName}
-            onAnnotationUpdate={handleAnnotationUpdate}
+            onAnnotationUpdate={session?.user ? handleAnnotationUpdate : undefined}
             watchlistCodes={watchlistCodes}
             onToggleWatchlist={(code, name) => toggleWatchlist(code, name, selectedResult.date)}
             onSwipeDismiss={handleSwipeDismiss}

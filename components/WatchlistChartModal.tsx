@@ -16,6 +16,7 @@ import {
   dailyChartOptions,
   addCandleSeries,
   addVolumeSeries,
+  addMovingAverages,
   useDailyChartData,
 } from "@/lib/dailyChart";
 
@@ -94,6 +95,7 @@ export default function WatchlistChartModal({
 
     const series = addCandleSeries(chart, candles);
     seriesRef.current = series;
+    addMovingAverages(chart, candles);
     addVolumeSeries(chart, candles);
 
     chart.timeScale().fitContent();

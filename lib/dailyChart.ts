@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import {
   CandlestickSeries,
   HistogramSeries,
+  LineSeries,
+  LineStyle,
   ColorType,
   type IChartApi,
   type ISeriesApi,
@@ -18,44 +20,226 @@ export function formatPrice(price: number): string {
   return Math.round(price).toLocaleString("ko-KR");
 }
 
+/** 일봉 거래대금(키움 단위: 백만원)을 "8.7조", "3,120억"처럼 적는다 */
 export function formatAmount(value: number): string {
-  return `${Math.round(value / 1e8).toLocaleString("ko-KR")}억`;
+  const eok = value / 100;
+  if (eok >= 10000) return `${(eok / 10000).toFixed(1)}조`;
+  return `${Math.round(eok).toLocaleString("ko-KR")}억`;
 }
 
 /** 캔들차트 공통 레이아웃/그리드/축 포맷 옵션 */
-export function dailyChartOptions(width: number, height: number) {
+export function dailyChartOptions(width: number, height: number, { priceAxis = true }: { priceAxis?: boolean } = {}) {
   return {
     layout: {
       background: { type: ColorType.Solid, color: "#ffffff" },
-      textColor: "#374151",
+      textColor: "#4e5968",
       fontSize: 11,
+      // 가격과 거래대금을 위아래 두 칸으로 나누는 선
+      panes: { separatorColor: "#d1d6db", separatorHoverColor: "#d1d6db", enableResize: false },
     },
     grid: {
-      vertLines: { color: "#f3f4f6" },
-      horzLines: { color: "#f3f4f6" },
+      vertLines: { visible: false },
+      horzLines: { color: "#f2f4f6" },
     },
     width,
     height,
-    timeScale: { borderColor: "#e5e7eb" },
-    rightPriceScale: { borderColor: "#e5e7eb", minimumWidth: 68 },
-    localization: { priceFormatter: formatPrice, locale: "ko-KR" },
+    timeScale: { borderVisible: false },
+    // priceAxis를 끄면 오른쪽 가격 눈금 없이 차트가 폭을 다 쓴다. 현재가는 addLastPriceLabel로 봉 위에 적는다
+    rightPriceScale: { visible: priceAxis, borderVisible: false, minimumWidth: 68 },
+    localization: { locale: "ko-KR" },
   };
 }
 
-/** 캔들 시리즈 생성. 아래쪽 28%는 거래대금 히스토그램 자리로 비워둔다 */
+/** 오른 날 빨강, 내린 날 파랑 — 캔들과 거래대금 막대가 같은 색을 쓴다 */
+export const UP_COLOR = "#f04452";
+export const DOWN_COLOR = "#3182f6";
+
+/** 이동평균선. 차트 위 범례도 이 목록으로 그린다 */
+export const MOVING_AVERAGES = [
+  { days: 5, color: "#16a34a" },
+  { days: 20, color: "#e5484d" },
+  { days: 60, color: "#f97316" },
+  { days: 120, color: "#8b5cf6" },
+] as const;
+
+function movingAverage(values: number[], days: number): (number | null)[] {
+  let sum = 0;
+  return values.map((value, i) => {
+    sum += value;
+    if (i >= days) sum -= values[i - days];
+    return i >= days - 1 ? sum / days : null;
+  });
+}
+
+const QUIET_LINE = {
+  lineWidth: 1,
+  priceLineVisible: false,
+  lastValueVisible: false,
+  crosshairMarkerVisible: false,
+} as const;
+
+/** 종가 이동평균선 5·20·60·120일. 캔들과 같은 가격 축에 얇게 그린다 */
+export function addMovingAverages(chart: IChartApi, candles: DailyCandle[]) {
+  const closes = candles.map((c) => c.close);
+  for (const { days, color } of MOVING_AVERAGES) {
+    const line = chart.addSeries(LineSeries, { ...QUIET_LINE, color });
+    const averages = movingAverage(closes, days);
+    line.setData(
+      candles.flatMap((c, i) => (averages[i] === null ? [] : [{ time: c.date, value: averages[i] as number }]))
+    );
+  }
+}
+
+/**
+ * 지금 화면에 보이는 구간의 최고가·최저가에 "가격 (현재가 대비 %, 날짜)" 꼬리표를 단다.
+ * 글자가 차트 밖으로 잘리지 않도록 차트 위에 따로 얹어 그리고, 좌우로 움직이면 다시 계산한다.
+ * 돌려주는 함수를 부르면 꼬리표와 구독이 정리된다.
+ */
+export function addHighLowLabels(
+  chart: IChartApi,
+  series: ISeriesApi<"Candlestick">,
+  candles: DailyCandle[],
+  container: HTMLElement,
+  /** 마지막 봉에 현재가 꼬리표가 따로 붙는 차트에서는, 최고·최저가 마지막 봉일 때 겹치지 않게 생략한다 */
+  skipLastCandle = false
+): () => void {
+  const last = candles[candles.length - 1].close;
+  const make = (color: string) => {
+    const el = document.createElement("div");
+    el.style.cssText = `position:absolute;z-index:3;pointer-events:none;white-space:nowrap;font-size:11px;line-height:14px;font-variant-numeric:tabular-nums;color:${color};visibility:hidden`;
+    container.appendChild(el);
+    return el;
+  };
+  const highEl = make(UP_COLOR);
+  const lowEl = make(DOWN_COLOR);
+  const place = (el: HTMLElement, candle: DailyCandle, price: number, above: boolean) => {
+    const x = chart.timeScale().timeToCoordinate(candle.date);
+    const y = series.priceToCoordinate(price);
+    if (x === null || y === null || (skipLastCandle && candle === candles[candles.length - 1])) {
+      el.style.visibility = "hidden";
+      return;
+    }
+    const rate = ((last - price) / price) * 100;
+    const text = `${formatPrice(price)}원 (${rate >= 0 ? "+" : ""}${rate.toFixed(2)}%, ${candle.date.slice(2).replaceAll("-", ".")})`;
+    el.textContent = above ? `${text} ▾` : `▴ ${text}`;
+    const width = el.offsetWidth;
+    const plotWidth = chart.timeScale().width();
+    // 봉 가운데에 맞추되 차트 그리는 영역을 벗어나지 않게 한다
+    const left = Math.max(2, Math.min(x - width / 2, plotWidth - width - 2));
+    el.style.left = `${left}px`;
+    el.style.top = `${above ? y - 18 : y + 4}px`;
+    el.style.visibility = "visible";
+  };
+  let frame = 0;
+  const update = () => {
+    const range = chart.timeScale().getVisibleLogicalRange();
+    if (!range) return;
+    const from = Math.max(0, Math.ceil(range.from));
+    const to = Math.min(candles.length - 1, Math.floor(range.to));
+    if (to < from) return;
+    let high = candles[from];
+    let low = candles[from];
+    for (let i = from + 1; i <= to; i++) {
+      if (candles[i].high > high.high) high = candles[i];
+      if (candles[i].low < low.low) low = candles[i];
+    }
+    place(highEl, high, high.high, true);
+    place(lowEl, low, low.low, false);
+  };
+  // 가격 축이 자리를 잡은 다음 프레임에 계산해야 좌표가 맞는다
+  const schedule = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(update);
+  };
+  chart.timeScale().subscribeVisibleLogicalRangeChange(schedule);
+  chart.timeScale().subscribeSizeChange(schedule);
+  // 차트 높이가 바뀌면 가격의 세로 위치도 달라진다
+  const observer = new ResizeObserver(schedule);
+  observer.observe(container);
+  schedule();
+  return () => {
+    observer.disconnect();
+    cancelAnimationFrame(frame);
+    chart.timeScale().unsubscribeVisibleLogicalRangeChange(schedule);
+    chart.timeScale().unsubscribeSizeChange(schedule);
+    highEl.remove();
+    lowEl.remove();
+  };
+}
+
+/**
+ * 마지막 봉 위에 종가와 전일 대비 등락률을 두 줄로 적는다(오른쪽 가격 눈금을 끈 차트용).
+ * 마지막 봉이 화면 밖으로 나가면 숨긴다. 돌려주는 함수를 부르면 정리된다.
+ */
+export function addLastPriceLabel(
+  chart: IChartApi,
+  series: ISeriesApi<"Candlestick">,
+  candles: DailyCandle[],
+  container: HTMLElement
+): () => void {
+  const last = candles[candles.length - 1];
+  const prev = candles[candles.length - 2];
+  const rate = prev ? ((last.close - prev.close) / prev.close) * 100 : 0;
+  const el = document.createElement("div");
+  el.style.cssText =
+    "position:absolute;z-index:3;pointer-events:none;white-space:nowrap;text-align:center;font-variant-numeric:tabular-nums;visibility:hidden";
+  const priceEl = document.createElement("div");
+  priceEl.style.cssText = "font-size:12px;line-height:15px;font-weight:700;color:#191f28";
+  priceEl.textContent = formatPrice(last.close);
+  const rateEl = document.createElement("div");
+  rateEl.style.cssText = `font-size:11px;line-height:14px;font-weight:600;color:${rate > 0 ? UP_COLOR : rate < 0 ? DOWN_COLOR : "#6b7684"}`;
+  rateEl.textContent = `${rate > 0 ? "+" : ""}${rate.toFixed(2)}%`;
+  el.append(priceEl, rateEl);
+  container.appendChild(el);
+
+  let frame = 0;
+  const update = () => {
+    const x = chart.timeScale().timeToCoordinate(last.date);
+    const y = series.priceToCoordinate(last.high);
+    const plotWidth = chart.timeScale().width();
+    if (x === null || y === null || x < 0 || x > plotWidth) {
+      el.style.visibility = "hidden";
+      return;
+    }
+    const width = el.offsetWidth;
+    el.style.left = `${Math.max(2, Math.min(x - width / 2, plotWidth - width - 2))}px`;
+    // 봉 위에 뉴스 점이 찍히는 날이 많아, 그 점 위로 한 칸 더 띄운다
+    el.style.top = `${Math.max(0, y - 50)}px`;
+    el.style.visibility = "visible";
+  };
+  const schedule = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(update);
+  };
+  chart.timeScale().subscribeVisibleLogicalRangeChange(schedule);
+  chart.timeScale().subscribeSizeChange(schedule);
+  const observer = new ResizeObserver(schedule);
+  observer.observe(container);
+  schedule();
+  return () => {
+    observer.disconnect();
+    cancelAnimationFrame(frame);
+    chart.timeScale().unsubscribeVisibleLogicalRangeChange(schedule);
+    chart.timeScale().unsubscribeSizeChange(schedule);
+    el.remove();
+  };
+}
+
+/** 캔들 시리즈 생성. 거래대금은 아래 칸에 따로 그린다 */
 export function addCandleSeries(
   chart: IChartApi,
   candles: DailyCandle[]
 ): ISeriesApi<"Candlestick"> {
   const series = chart.addSeries(CandlestickSeries, {
-    upColor: "#b43e3c",
-    downColor: "#1065cc",
+    upColor: UP_COLOR,
+    downColor: DOWN_COLOR,
     borderVisible: false,
-    wickUpColor: "#b43e3c",
-    wickDownColor: "#1065cc",
+    wickUpColor: UP_COLOR,
+    wickDownColor: DOWN_COLOR,
+    priceLineStyle: LineStyle.Dotted,
     priceFormat: { type: "custom", formatter: formatPrice, minMove: 1 },
   });
-  series.priceScale().applyOptions({ scaleMargins: { top: 0.1, bottom: 0.28 } });
+  series.priceScale().applyOptions({ scaleMargins: { top: 0.16, bottom: 0.14 } });
   series.setData(
     candles.map((c) => ({
       time: c.date,
@@ -68,20 +252,27 @@ export function addCandleSeries(
   return series;
 }
 
-/** 거래대금(억원) 히스토그램. 캔들과 분리된 축으로 아래쪽 25%에 겹쳐 그린다 */
+/** 거래대금(억원) 막대와 20일 평균선. 가격 아래 별도 칸에 그린다 */
 export function addVolumeSeries(chart: IChartApi, candles: DailyCandle[]) {
-  const volumeSeries = chart.addSeries(HistogramSeries, {
-    priceFormat: { type: "custom", formatter: formatAmount, minMove: 1 },
-    priceScaleId: "amount",
-  });
-  chart.priceScale("amount").applyOptions({ scaleMargins: { top: 0.75, bottom: 0 } });
+  const amountFormat = { type: "custom" as const, formatter: formatAmount, minMove: 1 };
+  const volumeSeries = chart.addSeries(HistogramSeries, { priceFormat: amountFormat, priceLineVisible: false }, 1);
+  volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.12, bottom: 0 } });
   volumeSeries.setData(
     candles.map((c) => ({
       time: c.date,
       value: c.amount,
-      color: c.close >= c.open ? "#f8b4b4" : "#a7c4f0",
+      color: c.close >= c.open ? UP_COLOR : DOWN_COLOR,
     }))
   );
+  const average = chart.addSeries(LineSeries, { ...QUIET_LINE, color: "#4593fc", priceFormat: amountFormat }, 1);
+  const averages = movingAverage(candles.map((c) => c.amount), 20);
+  average.setData(
+    candles.flatMap((c, i) => (averages[i] === null ? [] : [{ time: c.date, value: averages[i] as number }]))
+  );
+  // 위 칸(가격)을 아래 칸(거래대금)보다 세 배쯤 크게
+  const [pricePane, volumePane] = chart.panes();
+  pricePane?.setStretchFactor(3.2);
+  volumePane?.setStretchFactor(1);
   return volumeSeries;
 }
 

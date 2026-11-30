@@ -9,6 +9,10 @@ import {
   dailyChartOptions,
   addCandleSeries,
   addVolumeSeries,
+  addMovingAverages,
+  addHighLowLabels,
+  addLastPriceLabel,
+  MOVING_AVERAGES,
   useDailyChartData,
 } from "@/lib/dailyChart";
 
@@ -17,13 +21,18 @@ interface StockEventChartProps {
   name: string;
   /** 차트 영역 높이 (CSS 값). 대화상자와 차트 탭이 서로 다른 높이를 쓴다 */
   chartHeight?: string;
+  /** 부모(세로 flex)의 남는 높이를 차트가 모두 채운다. chartHeight는 무시한다 */
+  fill?: boolean;
 }
 
 /**
  * 일봉 차트 + 뉴스가 기록된 날의 점 + 선택한 날의 요약.
  * 차트 대화상자(StockChartModal)와 차트 탭이 함께 쓴다.
  */
-export default function StockEventChart({ code, name, chartHeight = "min(360px, 38dvh)" }: StockEventChartProps) {
+/** 마지막 봉 오른쪽에 두는 여백(봉 개수). 현재가 글자가 잘리지 않을 만큼만 */
+const RIGHT_GAP_BARS = 3;
+
+export default function StockEventChart({ code, name, chartHeight = "min(360px, 38dvh)", fill = false }: StockEventChartProps) {
   const connectorRef = useRef<SVGSVGElement>(null);
   const markersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -50,7 +59,14 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
     if (index < 0) return;
     const range = chart.timeScale().getVisibleLogicalRange();
     const span = range ? range.to - range.from : Math.min(63, candles.length);
-    chart.timeScale().setVisibleLogicalRange({ from: index - span / 2, to: index + span / 2 });
+    // 이미 화면에 보이는 날짜면 차트를 움직이지 않는다. 안 보이면 가운데로 옮기되,
+    // 최근 날짜에서 오른쪽이 텅 비지 않도록 양 끝을 넘지 않게 한다.
+    const visible = range && index >= range.from + 1 && index <= range.to - 1;
+    if (!visible) {
+      const maxTo = candles.length + RIGHT_GAP_BARS;
+      const to = Math.max(Math.min(index + span / 2, maxTo), Math.min(span - 0.5, maxTo));
+      chart.timeScale().setVisibleLogicalRange({ from: to - span, to });
+    }
     if (seriesRef.current) chart.setCrosshairPosition(candles[index].close, date, seriesRef.current);
   };
 
@@ -60,13 +76,16 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
 
     const chart = createChart(
       containerRef.current,
-      dailyChartOptions(containerRef.current.clientWidth, containerRef.current.clientHeight)
+      dailyChartOptions(containerRef.current.clientWidth, containerRef.current.clientHeight, { priceAxis: false })
     );
     chartRef.current = chart;
 
     const series = addCandleSeries(chart, candles);
     seriesRef.current = series;
+    addMovingAverages(chart, candles);
     addVolumeSeries(chart, candles);
+    const removeHighLow = addHighLowLabels(chart, series, candles, containerRef.current, true);
+    const removeLastPrice = addLastPriceLabel(chart, series, candles, containerRef.current);
 
     markersRef.current = createSeriesMarkers(series, []);
 
@@ -84,7 +103,8 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
     const visibleBars = Math.min(63, total);
     chart.timeScale().setVisibleLogicalRange({
       from: total - visibleBars - 0.5,
-      to: total - 0.5,
+      // 마지막 봉 위 현재가 글자가 잘리지 않게 오른쪽에 봉 두세 개만큼 자리를 둔다
+      to: total + RIGHT_GAP_BARS,
     });
 
     const handleResize = () => {
@@ -95,9 +115,15 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
       });
     };
     window.addEventListener("resize", handleResize);
+    // 위쪽 기사 상자 높이가 바뀌면 차트가 쓸 수 있는 높이도 바뀐다
+    const observer = new ResizeObserver(handleResize);
+    observer.observe(containerRef.current);
 
     return () => {
       window.removeEventListener("resize", handleResize);
+      observer.disconnect();
+      removeHighLow();
+      removeLastPrice();
       chart.unsubscribeClick(selectSummary);
       chart.remove();
       chartRef.current = null;
@@ -189,7 +215,8 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
                 aria-live="polite"
                 className="mb-4 rounded-xl border border-border bg-muted/50"
               >
-                <div className="max-h-28 overflow-y-auto px-4 py-3 space-y-2">
+                {/* 차트가 남는 높이를 채우는 화면에서는 글 길이에 따라 차트가 늘었다 줄지 않게 상자 높이를 고정한다 */}
+                <div className={`${fill ? "h-24" : "max-h-28"} overflow-y-auto px-4 py-3 space-y-2`}>
                 {activeArticles.filter((article, index, all) => all.findIndex((a) => a.reason?.trim() === article.reason?.trim() && a.sourceUrl === article.sourceUrl) === index).map((article) => (
                   <div key={article.entryId} className="flex items-start gap-3">
                     <div className="min-w-0 flex-1 space-y-1 text-sm leading-relaxed">
@@ -229,12 +256,20 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
                 </div>
               </section>
             )}
-            <div className="relative">
+            <div className={`relative ${fill ? (candles && candles.length > 0 ? "min-h-[220px] flex-1" : "hidden") : ""}`}>
               <div
                 ref={containerRef}
-                className="w-full"
-                style={{ height: candles && candles.length > 0 ? chartHeight : 0 }}
+                className={fill ? "absolute inset-0" : "w-full"}
+                style={fill ? undefined : { height: candles && candles.length > 0 ? chartHeight : 0 }}
               />
+              {candles && candles.length > 0 && (
+                <p className="pointer-events-none absolute left-1 top-1 z-10 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                  이동평균선
+                  {MOVING_AVERAGES.map((ma) => (
+                    <span key={ma.days} className="tabular-nums font-medium" style={{ color: ma.color }}>{ma.days}</span>
+                  ))}
+                </p>
+              )}
               {!loading && !error && activeDate && (
                 <svg ref={connectorRef} aria-hidden="true" className="pointer-events-none absolute left-0 -top-4 z-10 w-full overflow-visible" style={{ height: "calc(100% + 16px)", visibility: "hidden" }}>
                   <line y1="0" stroke="#a5b4fc" strokeWidth="1" />
