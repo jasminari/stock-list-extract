@@ -201,7 +201,8 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
                 aria-live="polite"
                 className="mb-4 rounded-xl border border-border bg-muted/50"
               >
-                <div className="max-h-28 overflow-y-auto px-4 py-3 space-y-2">
+                {/* 차트가 남는 높이를 채우는 화면에서는 글 길이에 따라 차트가 늘었다 줄지 않게 상자 높이를 고정한다 */}
+                <div className={`${fill ? "h-24" : "max-h-28"} overflow-y-auto px-4 py-3 space-y-2`}>
                 {activeArticles.filter((article, index, all) => all.findIndex((a) => a.reason?.trim() === article.reason?.trim() && a.sourceUrl === article.sourceUrl) === index).map((article) => (
                   <div key={article.entryId} className="flex items-start gap-3">
                     <div className="min-w-0 flex-1 space-y-1 text-sm leading-relaxed">

@@ -150,8 +150,12 @@ export function addHighLowLabels(
   };
   chart.timeScale().subscribeVisibleLogicalRangeChange(schedule);
   chart.timeScale().subscribeSizeChange(schedule);
+  // 차트 높이가 바뀌면 가격의 세로 위치도 달라진다
+  const observer = new ResizeObserver(schedule);
+  observer.observe(container);
   schedule();
   return () => {
+    observer.disconnect();
     cancelAnimationFrame(frame);
     chart.timeScale().unsubscribeVisibleLogicalRangeChange(schedule);
     chart.timeScale().unsubscribeSizeChange(schedule);
