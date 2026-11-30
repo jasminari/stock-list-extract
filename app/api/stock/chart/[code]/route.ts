@@ -76,7 +76,11 @@ export async function GET(
       }
     }
 
-    return NextResponse.json({ code, candles, articleDates, articles });
+    // 로그인 없이도 열리는 주소라, 같은 종목은 잠깐 동안 저장해 둔 응답을 돌려준다(키움 호출 줄이기)
+    return NextResponse.json(
+      { code, candles, articleDates, articles },
+      { headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600" } }
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : "알 수 없는 오류";
     return NextResponse.json({ error: message }, { status: 500 });

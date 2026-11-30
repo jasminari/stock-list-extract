@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { getTodayStr } from "@/lib/date";
 import FeedbackButton from "@/components/FeedbackButton";
+import { loginHref } from "@/lib/login-redirect";
 
 /**
  * 새 메뉴 강조 배지. 이 날짜(KST)까지는 눌러봤든 아니든 계속 떠 있고, 지나면 사라진다.
@@ -153,7 +154,7 @@ export default function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { data: session } = useSession();
+  const { data: session, status: sessionStatus } = useSession();
   const pathname = usePathname();
   const router = useRouter();
   const activeMenu = getActiveMenu(pathname);
@@ -280,6 +281,19 @@ export default function DashboardLayout({
             <div className="text-sm text-foreground/80">{resultsCount}개 결과 저장됨</div>
           </div>
 
+          {/* 로그인하지 않은 방문자 — 관심종목 같은 개인 기능을 쓰려면 로그인한다 */}
+          {sessionStatus === "unauthenticated" && (
+            <div className="p-3 border-t border-border/60">
+              <button
+                type="button"
+                onClick={() => router.push(loginHref())}
+                className="h-11 w-full rounded-xl bg-primary text-sm font-semibold text-white transition-colors hover:bg-primary-hover"
+              >
+                로그인
+              </button>
+            </div>
+          )}
+
           {/* 예전 상단 헤더의 프로필 메뉴 — 헤더를 없애면서 사이드바 맨 아래로 옮겼다 */}
           {session?.user && (
             <div className="relative p-3 border-t border-border/60" ref={profileMenuRef}>
@@ -396,6 +410,19 @@ export default function DashboardLayout({
             </button>
           );
         })}
+        {sessionStatus === "unauthenticated" && (
+          <button
+            type="button"
+            onClick={() => router.push(loginHref())}
+            className="flex h-[52px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full text-foreground/70 transition-colors"
+          >
+            <svg className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.6} viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="8.5" r="3.5" />
+              <path strokeLinecap="round" d="M5 19.5c1.2-3 3.8-4.5 7-4.5s5.8 1.5 7 4.5" />
+            </svg>
+            <span className="text-[10px] font-medium leading-tight">로그인</span>
+          </button>
+        )}
         {session?.user && (
           <div className="relative min-w-0 flex-1">
             <button

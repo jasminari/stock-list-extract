@@ -96,6 +96,7 @@ function ChartContent() {
   }, []);
 
   useEffect(() => {
+    if (!session?.user) return;
     fetch("/api/watchlist")
       .then((r) => r.json())
       .then((data) => {
@@ -106,7 +107,7 @@ function ChartContent() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [session?.user]);
 
   /** 거래대금이 큰 순서. 좌우로 넘길 때 이 순서를 따른다 */
   const ranked = useMemo(
@@ -334,7 +335,7 @@ function ChartContent() {
           </ul>
         ) : (
           <p className="px-6 py-12 text-center text-sm text-muted-foreground">
-            홈에서 종목 옆 별표를 누르면 여기에 모여요
+            {session?.user ? "홈에서 종목 옆 별표를 누르면 여기에 모여요" : "관심종목은 로그인하면 쓸 수 있어요"}
           </p>
         )}
       </BottomSheet>

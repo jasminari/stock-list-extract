@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
 import { eq } from "drizzle-orm";
 import { getDb, isDbConfigured } from "@/lib/db";
 import { stockAnnotations, stockRelatedMaterials } from "@/lib/db/schema";
@@ -23,11 +22,6 @@ export async function GET(req: NextRequest) {
       const article = await fetchArticle(url);
       return NextResponse.json({...article,url}, {status:article.body?200:422});
     }
-    const session = await auth();
-    if (!session?.user) {
-      return NextResponse.json({ error: "로그인이 필요합니다" }, { status: 401 });
-    }
-
     if (!isDbConfigured()) {
       return NextResponse.json(
         { error: "DB가 설정되지 않았습니다" },
