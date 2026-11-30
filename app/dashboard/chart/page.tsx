@@ -176,10 +176,10 @@ function ChartContent() {
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="min-h-0 flex-1 overflow-y-auto" style={{ paddingBottom: PEEK_HEIGHT + 16 }}>
-        <div className="mx-auto max-w-3xl px-4 pt-2 md:px-8 md:pt-5">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto" style={{ paddingBottom: PEEK_HEIGHT + 8 }}>
+        <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 pt-2 md:px-8 md:pt-5">
           {active ? (
-            <section aria-label={`${active.name} 차트`}>
+            <section aria-label={`${active.name} 차트`} className="flex flex-1 flex-col">
               {/* 이 머리 부분을 좌우로 밀면 앞뒤 종목으로 넘어간다. 차트 위에서 밀면 날짜가 움직인다 */}
               <div
                 className="-mx-2 flex touch-pan-y items-center gap-1"
@@ -231,13 +231,13 @@ function ChartContent() {
                   <svg aria-hidden="true" className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg>
                 </button>
               </div>
-              <div className="mt-3">
+              <div className="mt-3 flex flex-1 flex-col">
                 {/* key로 종목이 바뀔 때 차트를 새로 그린다 */}
                 <StockEventChart
                   key={active.code}
                   code={active.code}
                   name={active.name}
-                  chartHeight="clamp(220px, calc(100dvh - 525px), 900px)"
+                  fill
                 />
               </div>
             </section>

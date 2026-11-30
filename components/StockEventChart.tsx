@@ -17,13 +17,15 @@ interface StockEventChartProps {
   name: string;
   /** 차트 영역 높이 (CSS 값). 대화상자와 차트 탭이 서로 다른 높이를 쓴다 */
   chartHeight?: string;
+  /** 부모(세로 flex)의 남는 높이를 차트가 모두 채운다. chartHeight는 무시한다 */
+  fill?: boolean;
 }
 
 /**
  * 일봉 차트 + 뉴스가 기록된 날의 점 + 선택한 날의 요약.
  * 차트 대화상자(StockChartModal)와 차트 탭이 함께 쓴다.
  */
-export default function StockEventChart({ code, name, chartHeight = "min(360px, 38dvh)" }: StockEventChartProps) {
+export default function StockEventChart({ code, name, chartHeight = "min(360px, 38dvh)", fill = false }: StockEventChartProps) {
   const connectorRef = useRef<SVGSVGElement>(null);
   const markersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -95,9 +97,13 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
       });
     };
     window.addEventListener("resize", handleResize);
+    // 위쪽 기사 상자 높이가 바뀌면 차트가 쓸 수 있는 높이도 바뀐다
+    const observer = new ResizeObserver(handleResize);
+    observer.observe(containerRef.current);
 
     return () => {
       window.removeEventListener("resize", handleResize);
+      observer.disconnect();
       chart.unsubscribeClick(selectSummary);
       chart.remove();
       chartRef.current = null;
@@ -229,11 +235,11 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
                 </div>
               </section>
             )}
-            <div className="relative">
+            <div className={`relative ${fill ? (candles && candles.length > 0 ? "min-h-[220px] flex-1" : "hidden") : ""}`}>
               <div
                 ref={containerRef}
-                className="w-full"
-                style={{ height: candles && candles.length > 0 ? chartHeight : 0 }}
+                className={fill ? "absolute inset-0" : "w-full"}
+                style={fill ? undefined : { height: candles && candles.length > 0 ? chartHeight : 0 }}
               />
               {!loading && !error && activeDate && (
                 <svg ref={connectorRef} aria-hidden="true" className="pointer-events-none absolute left-0 -top-4 z-10 w-full overflow-visible" style={{ height: "calc(100% + 16px)", visibility: "hidden" }}>
