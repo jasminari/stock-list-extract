@@ -225,6 +225,125 @@ export function addLastPriceLabel(
   };
 }
 
+export interface NewsDay {
+  date: string;
+  /** 그날의 키워드. 없으면 알약 없이 점만 찍는다 */
+  keyword: string | null;
+}
+
+const NEWS_COLOR = "#10b981";
+const SELECTED_COLOR = "#6366f1";
+/** 알약(키워드)을 다는 날의 수 — 화면에 보이는 구간에서 거래대금이 가장 크게 몰린 날 */
+const HIGHLIGHT_DAYS = 3;
+
+/**
+ * 뉴스가 있는 날을 가격 칸 맨 아래 한 줄에 점으로 찍고, 그중 거래대금이 평소(직전 20일 평균)보다
+ * 가장 크게 몰린 날에는 차트 맨 위에 키워드 알약을 달아 점선으로 잇는다.
+ * 봉 위에 점을 얹지 않으므로 봉과 이동평균선이 가려지지 않는다.
+ */
+export function addNewsLane(
+  chart: IChartApi,
+  series: ISeriesApi<"Candlestick">,
+  candles: DailyCandle[],
+  container: HTMLElement,
+  days: NewsDay[],
+  onSelect: (date: string) => void
+): { setActive: (date: string | undefined) => void; remove: () => void } {
+  const indexOf = new Map(candles.map((c, i) => [c.date, i]));
+  // 평소 대비 거래대금 배수
+  const items = days.flatMap((day) => {
+    const i = indexOf.get(day.date);
+    if (i === undefined) return [];
+    const before = candles.slice(Math.max(0, i - 20), i);
+    const average = before.length ? before.reduce((sum, c) => sum + c.amount, 0) / before.length : 0;
+    return [{ ...day, index: i, ratio: average > 0 ? candles[i].amount / average : 1 }];
+  });
+  const layer = document.createElement("div");
+  layer.style.cssText = "position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden";
+  container.appendChild(layer);
+  let active: string | undefined;
+  let frame = 0;
+
+  const update = () => {
+    layer.textContent = "";
+    const range = chart.timeScale().getVisibleLogicalRange();
+    const pane = chart.panes()[0];
+    if (!range || !pane) return;
+    const plotWidth = chart.timeScale().width();
+    const laneY = pane.getHeight() - 10;
+    const visible = items.filter((item) => item.index >= range.from && item.index <= range.to);
+    const highlighted = new Set(
+      // 키워드가 있는 날 가운데, 거래대금이 평소 이상이었던 날을 큰 순서로 고른다
+      visible.filter((item) => item.keyword && item.ratio >= 1).sort((a, b) => b.ratio - a.ratio).slice(0, HIGHLIGHT_DAYS).map((item) => item.date)
+    );
+    const put = (css: string) => {
+      const el = document.createElement("div");
+      el.style.cssText = `position:absolute;${css}`;
+      layer.appendChild(el);
+      return el;
+    };
+    // 알약은 두 줄까지 쓴다. 윗줄에서 앞 알약과 겹치면 아랫줄로 내린다
+    const rowRight = [-Infinity, -Infinity];
+    for (const item of visible) {
+      const x = chart.timeScale().timeToCoordinate(item.date);
+      if (x === null || x < 0 || x > plotWidth) continue;
+      const selected = item.date === active;
+      const big = highlighted.has(item.date);
+      const color = selected ? SELECTED_COLOR : NEWS_COLOR;
+      if (selected) put(`left:${x}px;top:48px;width:1px;height:${laneY - 48}px;background:${SELECTED_COLOR};opacity:.35`);
+      const size = selected ? 11 : big ? 9 : 5;
+      put(`left:${x - size / 2}px;top:${laneY - size / 2}px;width:${size}px;height:${size}px;border-radius:50%;background:${color};opacity:${selected || big ? 1 : 0.5}`);
+      if (!big || !item.keyword) continue;
+      const pill = put(
+        `top:2px;height:20px;padding:0 8px;border-radius:10px;font-size:11px;line-height:20px;font-weight:700;white-space:nowrap;pointer-events:auto;cursor:pointer;` +
+          (selected ? `background:${SELECTED_COLOR};color:#fff` : "background:#d6f5ea;color:#0f8f66")
+      );
+      pill.textContent = item.keyword.length > 12 ? `${item.keyword.slice(0, 12)}…` : item.keyword;
+      pill.addEventListener("click", () => onSelect(item.date));
+      const width = pill.offsetWidth;
+      const left = Math.max(2, Math.min(x - width / 2, plotWidth - width - 2));
+      const row = rowRight.findIndex((right) => left >= right + 6);
+      // 두 줄 모두 자리가 없으면 이 날은 알약 없이 큰 점만 남긴다
+      if (row < 0) {
+        pill.remove();
+        continue;
+      }
+      const pillTop = 2 + row * 23;
+      pill.style.left = `${left}px`;
+      pill.style.top = `${pillTop}px`;
+      rowRight[row] = left + width;
+      const high = series.priceToCoordinate(candles[item.index].high);
+      const isLast = item.index === candles.length - 1;
+      const end = high === null ? 22 : high - (isLast ? 54 : 5);
+      if (!selected && end > pillTop + 22) {
+        put(`left:${x}px;top:${pillTop + 21}px;width:0;height:${end - pillTop - 21}px;border-left:1px dashed ${NEWS_COLOR};opacity:.7`);
+      }
+    }
+  };
+  const schedule = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(update);
+  };
+  chart.timeScale().subscribeVisibleLogicalRangeChange(schedule);
+  chart.timeScale().subscribeSizeChange(schedule);
+  const observer = new ResizeObserver(schedule);
+  observer.observe(container);
+  schedule();
+  return {
+    setActive(date) {
+      active = date;
+      schedule();
+    },
+    remove() {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      chart.timeScale().unsubscribeVisibleLogicalRangeChange(schedule);
+      chart.timeScale().unsubscribeSizeChange(schedule);
+      layer.remove();
+    },
+  };
+}
+
 /** 캔들 시리즈 생성. 거래대금은 아래 칸에 따로 그린다 */
 export function addCandleSeries(
   chart: IChartApi,
