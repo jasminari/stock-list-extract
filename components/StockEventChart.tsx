@@ -29,6 +29,9 @@ interface StockEventChartProps {
  * 일봉 차트 + 뉴스가 기록된 날의 점 + 선택한 날의 요약.
  * 차트 대화상자(StockChartModal)와 차트 탭이 함께 쓴다.
  */
+/** 마지막 봉 오른쪽에 두는 여백(봉 개수). 현재가 글자가 잘리지 않을 만큼만 */
+const RIGHT_GAP_BARS = 3;
+
 export default function StockEventChart({ code, name, chartHeight = "min(360px, 38dvh)", fill = false }: StockEventChartProps) {
   const connectorRef = useRef<SVGSVGElement>(null);
   const markersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
@@ -56,7 +59,14 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
     if (index < 0) return;
     const range = chart.timeScale().getVisibleLogicalRange();
     const span = range ? range.to - range.from : Math.min(63, candles.length);
-    chart.timeScale().setVisibleLogicalRange({ from: index - span / 2, to: index + span / 2 });
+    // 이미 화면에 보이는 날짜면 차트를 움직이지 않는다. 안 보이면 가운데로 옮기되,
+    // 최근 날짜에서 오른쪽이 텅 비지 않도록 양 끝을 넘지 않게 한다.
+    const visible = range && index >= range.from + 1 && index <= range.to - 1;
+    if (!visible) {
+      const maxTo = candles.length + RIGHT_GAP_BARS;
+      const to = Math.max(Math.min(index + span / 2, maxTo), Math.min(span - 0.5, maxTo));
+      chart.timeScale().setVisibleLogicalRange({ from: to - span, to });
+    }
     if (seriesRef.current) chart.setCrosshairPosition(candles[index].close, date, seriesRef.current);
   };
 
@@ -94,7 +104,7 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
     chart.timeScale().setVisibleLogicalRange({
       from: total - visibleBars - 0.5,
       // 마지막 봉 위 현재가 글자가 잘리지 않게 오른쪽에 봉 두세 개만큼 자리를 둔다
-      to: total + 3,
+      to: total + RIGHT_GAP_BARS,
     });
 
     const handleResize = () => {
