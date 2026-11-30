@@ -4,7 +4,7 @@ import { LoadingIcon } from "@/components/ui/loading-icon";
 
 import { useEffect, useRef, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { createChart, createSeriesMarkers, type IChartApi, type MouseEventParams, type ISeriesApi, type ISeriesMarkersPluginApi, type Time } from "lightweight-charts";
+import { createChart, type IChartApi, type MouseEventParams, type ISeriesApi } from "lightweight-charts";
 import {
   dailyChartOptions,
   addCandleSeries,
@@ -12,6 +12,7 @@ import {
   addMovingAverages,
   addHighLowLabels,
   addLastPriceLabel,
+  addNewsLane,
   MOVING_AVERAGES,
   useDailyChartData,
 } from "@/lib/dailyChart";
@@ -29,21 +30,28 @@ interface StockEventChartProps {
  * 일봉 차트 + 뉴스가 기록된 날의 점 + 선택한 날의 요약.
  * 차트 대화상자(StockChartModal)와 차트 탭이 함께 쓴다.
  */
+/** 수집 과정에서 이유를 못 찾으면 "미확인"으로 적힌다 — 내용이 없는 것으로 본다 */
+const hasText = (value: string | null | undefined) => !!value?.trim() && value.trim() !== "미확인";
+
 /** 마지막 봉 오른쪽에 두는 여백(봉 개수). 현재가 글자가 잘리지 않을 만큼만 */
 const RIGHT_GAP_BARS = 3;
 
 export default function StockEventChart({ code, name, chartHeight = "min(360px, 38dvh)", fill = false }: StockEventChartProps) {
-  const connectorRef = useRef<SVGSVGElement>(null);
-  const markersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
+  const laneRef = useRef<ReturnType<typeof addNewsLane> | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
-  const { candles, articleDates, articles, error, loading } = useDailyChartData(code);
+  const { candles, articles, error, loading } = useDailyChartData(code);
 
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const summaryDates = useMemo(() => {
-    return [...new Set(articles.filter((a) => a.reason?.trim() || a.sourceUrl?.trim()).map((a) => a.date))].sort();
+    // 내용이 "미확인"뿐이고 기사 링크도 없는 날은 뉴스가 있는 날로 치지 않는다
+    return [...new Set(articles.filter((a) => hasText(a.reason) || a.sourceUrl?.trim()).map((a) => a.date))].sort();
   }, [articles]);
+  const newsDays = useMemo(() => summaryDates.map((date) => ({
+    date,
+    keyword: articles.find((a) => a.date === date && hasText(a.keyword))?.keyword?.trim() ?? null,
+  })), [articles, summaryDates]);
   const activeDate = selectedDate && summaryDates.includes(selectedDate)
     ? selectedDate : summaryDates.at(-1);
   const activeArticles = articles.filter((a) => a.date === activeDate);
@@ -87,7 +95,9 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
     const removeHighLow = addHighLowLabels(chart, series, candles, containerRef.current, true);
     const removeLastPrice = addLastPriceLabel(chart, series, candles, containerRef.current);
 
-    markersRef.current = createSeriesMarkers(series, []);
+    // 맨 위 키워드 알약 두 줄, 작은 날 글자 세 줄, 현재가 글자가 들어갈 자리를 위쪽에, 뉴스 점 줄이 들어갈 자리를 아래쪽에 둔다
+    series.priceScale().applyOptions({ scaleMargins: { top: 0.38, bottom: 0.14 } });
+    laneRef.current = addNewsLane(chart, series, candles, containerRef.current, newsDays, setSelectedDate);
 
     const selectSummary = (event: MouseEventParams) => {
       const time = event.time;
@@ -124,63 +134,19 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
       observer.disconnect();
       removeHighLow();
       removeLastPrice();
+      laneRef.current?.remove();
+      laneRef.current = null;
       chart.unsubscribeClick(selectSummary);
       chart.remove();
       chartRef.current = null;
       seriesRef.current = null;
-      markersRef.current = null;
     };
-  }, [candles, articleDates, summaryDates]);
+  }, [candles, newsDays, summaryDates]);
 
   // 선택 상태만 갱신해 차트의 확대 비율과 스크롤 위치를 유지한다.
   useEffect(() => {
-    if (!markersRef.current || !candles) return;
-    const available = new Set(candles.map((c) => c.date));
-    markersRef.current.setMarkers(articleDates.filter((date) => available.has(date)).map((date) => ({
-      time: date,
-      position: "aboveBar" as const,
-      id: date,
-      shape: "circle" as const,
-      color: date === activeDate ? "transparent" : articles.some((article) => article.date === date && article.reason?.trim()) ? "#10b981" : "#f59e0b",
-      size: date === activeDate ? 1.4 : 1,
-
-    })));
-  }, [activeDate, candles, articleDates, articles]);
-
-  // 가격축 확대/이동 중에도 연결선과 선택 점이 같은 캔들을 따라간다.
-  useEffect(() => {
-    const candle = candles?.find((c) => c.date === activeDate);
-    let frame = 0;
-    let last = "";
-    const update = () => {
-      const svg = connectorRef.current;
-      const chart = chartRef.current;
-      const series = seriesRef.current;
-      if (svg && chart && series && candle) {
-        const x = chart.timeScale().timeToCoordinate(candle.date);
-        const high = series.priceToCoordinate(candle.high);
-        const y = high === null ? null : high - 12;
-        const visible = x !== null && y !== null && x >= 0 && x <= chart.timeScale().width() && y >= 0 && y < (containerRef.current?.clientHeight ?? 0);
-        const key = `${visible}:${x}:${y}`;
-        if (key !== last) {
-          svg.style.visibility = visible ? "visible" : "hidden";
-          if (visible) {
-            const line = svg.querySelector("line")!;
-            const dot = svg.querySelector("circle")!;
-            line.setAttribute("x1", String(x));
-            line.setAttribute("x2", String(x));
-            line.setAttribute("y2", String(y + 16));
-            dot.setAttribute("cx", String(x));
-            dot.setAttribute("cy", String(y + 16));
-          }
-          last = key;
-        }
-      }
-      frame = requestAnimationFrame(update);
-    };
-    frame = requestAnimationFrame(update);
-    return () => cancelAnimationFrame(frame);
-  }, [activeDate, candles]);
+    laneRef.current?.setActive(activeDate);
+  }, [activeDate, candles, newsDays]);
 
   return (
     <>
@@ -262,29 +228,21 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
                 className={fill ? "absolute inset-0" : "w-full"}
                 style={fill ? undefined : { height: candles && candles.length > 0 ? chartHeight : 0 }}
               />
-              {candles && candles.length > 0 && (
-                <p className="pointer-events-none absolute left-1 top-1 z-10 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            </div>
+            {candles && candles.length > 0 && (
+              <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+                <span className="flex items-center gap-1.5">
                   이동평균선
                   {MOVING_AVERAGES.map((ma) => (
                     <span key={ma.days} className="tabular-nums font-medium" style={{ color: ma.color }}>{ma.days}</span>
                   ))}
-                </p>
-              )}
-              {!loading && !error && activeDate && (
-                <svg ref={connectorRef} aria-hidden="true" className="pointer-events-none absolute left-0 -top-4 z-10 w-full overflow-visible" style={{ height: "calc(100% + 16px)", visibility: "hidden" }}>
-                  <line y1="0" stroke="#a5b4fc" strokeWidth="1" />
-                  <circle r="5" fill="#6366f1" stroke="white" strokeWidth="2" />
-                </svg>
-              )}
-            </div>
-            {articleDates.length > 0 && (
-              <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-                <span className="inline-block w-2 h-2 rounded-full bg-amber-500" />
-                기사 링크만 기록
-                <span className="ml-3 inline-block w-2 h-2 rounded-full bg-emerald-500" />
-                뉴스 요약이 기록된 날
-                <span className="ml-3 inline-block w-2 h-2 rounded-full bg-indigo-500" />
-                선택한 요약
+                </span>
+                {summaryDates.length > 0 && (
+                  <>
+                    <span className="flex items-center gap-1.5"><span className="inline-block h-2 w-2 rounded-full bg-emerald-500" />뉴스 있는 날</span>
+                    <span className="flex items-center gap-1.5"><span className="inline-block h-2 w-2 rounded-full bg-indigo-500" />선택한 날</span>
+                  </>
+                )}
               </p>
             )}
     </>
