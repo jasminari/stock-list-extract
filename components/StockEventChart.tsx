@@ -11,6 +11,7 @@ import {
   addVolumeSeries,
   addMovingAverages,
   addHighLowLabels,
+  addLastPriceLabel,
   MOVING_AVERAGES,
   useDailyChartData,
 } from "@/lib/dailyChart";
@@ -65,7 +66,7 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
 
     const chart = createChart(
       containerRef.current,
-      dailyChartOptions(containerRef.current.clientWidth, containerRef.current.clientHeight)
+      dailyChartOptions(containerRef.current.clientWidth, containerRef.current.clientHeight, { priceAxis: false })
     );
     chartRef.current = chart;
 
@@ -73,7 +74,8 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
     seriesRef.current = series;
     addMovingAverages(chart, candles);
     addVolumeSeries(chart, candles);
-    const removeHighLow = addHighLowLabels(chart, series, candles, containerRef.current);
+    const removeHighLow = addHighLowLabels(chart, series, candles, containerRef.current, true);
+    const removeLastPrice = addLastPriceLabel(chart, series, candles, containerRef.current);
 
     markersRef.current = createSeriesMarkers(series, []);
 
@@ -91,7 +93,8 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
     const visibleBars = Math.min(63, total);
     chart.timeScale().setVisibleLogicalRange({
       from: total - visibleBars - 0.5,
-      to: total - 0.5,
+      // 마지막 봉 위 현재가 글자가 잘리지 않게 오른쪽에 봉 두세 개만큼 자리를 둔다
+      to: total + 3,
     });
 
     const handleResize = () => {
@@ -110,6 +113,7 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
       window.removeEventListener("resize", handleResize);
       observer.disconnect();
       removeHighLow();
+      removeLastPrice();
       chart.unsubscribeClick(selectSummary);
       chart.remove();
       chartRef.current = null;

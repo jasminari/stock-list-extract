@@ -28,7 +28,7 @@ export function formatAmount(value: number): string {
 }
 
 /** 캔들차트 공통 레이아웃/그리드/축 포맷 옵션 */
-export function dailyChartOptions(width: number, height: number) {
+export function dailyChartOptions(width: number, height: number, { priceAxis = true }: { priceAxis?: boolean } = {}) {
   return {
     layout: {
       background: { type: ColorType.Solid, color: "#ffffff" },
@@ -44,7 +44,8 @@ export function dailyChartOptions(width: number, height: number) {
     width,
     height,
     timeScale: { borderVisible: false },
-    rightPriceScale: { borderVisible: false, minimumWidth: 68 },
+    // priceAxis를 끄면 오른쪽 가격 눈금 없이 차트가 폭을 다 쓴다. 현재가는 addLastPriceLabel로 봉 위에 적는다
+    rightPriceScale: { visible: priceAxis, borderVisible: false, minimumWidth: 68 },
     localization: { locale: "ko-KR" },
   };
 }
@@ -98,7 +99,9 @@ export function addHighLowLabels(
   chart: IChartApi,
   series: ISeriesApi<"Candlestick">,
   candles: DailyCandle[],
-  container: HTMLElement
+  container: HTMLElement,
+  /** 마지막 봉에 현재가 꼬리표가 따로 붙는 차트에서는, 최고·최저가 마지막 봉일 때 겹치지 않게 생략한다 */
+  skipLastCandle = false
 ): () => void {
   const last = candles[candles.length - 1].close;
   const make = (color: string) => {
@@ -112,7 +115,7 @@ export function addHighLowLabels(
   const place = (el: HTMLElement, candle: DailyCandle, price: number, above: boolean) => {
     const x = chart.timeScale().timeToCoordinate(candle.date);
     const y = series.priceToCoordinate(price);
-    if (x === null || y === null) {
+    if (x === null || y === null || (skipLastCandle && candle === candles[candles.length - 1])) {
       el.style.visibility = "hidden";
       return;
     }
@@ -161,6 +164,64 @@ export function addHighLowLabels(
     chart.timeScale().unsubscribeSizeChange(schedule);
     highEl.remove();
     lowEl.remove();
+  };
+}
+
+/**
+ * 마지막 봉 위에 종가와 전일 대비 등락률을 두 줄로 적는다(오른쪽 가격 눈금을 끈 차트용).
+ * 마지막 봉이 화면 밖으로 나가면 숨긴다. 돌려주는 함수를 부르면 정리된다.
+ */
+export function addLastPriceLabel(
+  chart: IChartApi,
+  series: ISeriesApi<"Candlestick">,
+  candles: DailyCandle[],
+  container: HTMLElement
+): () => void {
+  const last = candles[candles.length - 1];
+  const prev = candles[candles.length - 2];
+  const rate = prev ? ((last.close - prev.close) / prev.close) * 100 : 0;
+  const el = document.createElement("div");
+  el.style.cssText =
+    "position:absolute;z-index:3;pointer-events:none;white-space:nowrap;text-align:center;font-variant-numeric:tabular-nums;visibility:hidden";
+  const priceEl = document.createElement("div");
+  priceEl.style.cssText = "font-size:12px;line-height:15px;font-weight:700;color:#191f28";
+  priceEl.textContent = formatPrice(last.close);
+  const rateEl = document.createElement("div");
+  rateEl.style.cssText = `font-size:11px;line-height:14px;font-weight:600;color:${rate > 0 ? UP_COLOR : rate < 0 ? DOWN_COLOR : "#6b7684"}`;
+  rateEl.textContent = `${rate > 0 ? "+" : ""}${rate.toFixed(2)}%`;
+  el.append(priceEl, rateEl);
+  container.appendChild(el);
+
+  let frame = 0;
+  const update = () => {
+    const x = chart.timeScale().timeToCoordinate(last.date);
+    const y = series.priceToCoordinate(last.high);
+    const plotWidth = chart.timeScale().width();
+    if (x === null || y === null || x < 0 || x > plotWidth) {
+      el.style.visibility = "hidden";
+      return;
+    }
+    const width = el.offsetWidth;
+    el.style.left = `${Math.max(2, Math.min(x - width / 2, plotWidth - width - 2))}px`;
+    // 봉 위에 뉴스 점이 찍히는 날이 많아, 그 점 위로 한 칸 더 띄운다
+    el.style.top = `${Math.max(0, y - 50)}px`;
+    el.style.visibility = "visible";
+  };
+  const schedule = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(update);
+  };
+  chart.timeScale().subscribeVisibleLogicalRangeChange(schedule);
+  chart.timeScale().subscribeSizeChange(schedule);
+  const observer = new ResizeObserver(schedule);
+  observer.observe(container);
+  schedule();
+  return () => {
+    observer.disconnect();
+    cancelAnimationFrame(frame);
+    chart.timeScale().unsubscribeVisibleLogicalRangeChange(schedule);
+    chart.timeScale().unsubscribeSizeChange(schedule);
+    el.remove();
   };
 }
 
