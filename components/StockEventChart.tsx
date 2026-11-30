@@ -95,8 +95,8 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
     const removeHighLow = addHighLowLabels(chart, series, candles, containerRef.current, true);
     const removeLastPrice = addLastPriceLabel(chart, series, candles, containerRef.current);
 
-    // 맨 위 키워드 알약과 현재가 글자가 들어갈 자리를 위쪽에, 뉴스 점 줄이 들어갈 자리를 아래쪽에 둔다
-    series.priceScale().applyOptions({ scaleMargins: { top: 0.27, bottom: 0.14 } });
+    // 맨 위 키워드 알약 두 줄, 작은 날 글자 세 줄, 현재가 글자가 들어갈 자리를 위쪽에, 뉴스 점 줄이 들어갈 자리를 아래쪽에 둔다
+    series.priceScale().applyOptions({ scaleMargins: { top: 0.38, bottom: 0.14 } });
     laneRef.current = addNewsLane(chart, series, candles, containerRef.current, newsDays, setSelectedDate);
 
     const selectSummary = (event: MouseEventParams) => {

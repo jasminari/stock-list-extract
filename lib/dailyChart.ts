@@ -107,6 +107,7 @@ export function addHighLowLabels(
   const make = (color: string) => {
     const el = document.createElement("div");
     el.style.cssText = `position:absolute;z-index:3;pointer-events:none;white-space:nowrap;font-size:11px;line-height:14px;font-variant-numeric:tabular-nums;color:${color};visibility:hidden`;
+    el.dataset.chartLabel = "1";
     container.appendChild(el);
     return el;
   };
@@ -189,6 +190,7 @@ export function addLastPriceLabel(
   const rateEl = document.createElement("div");
   rateEl.style.cssText = `font-size:11px;line-height:14px;font-weight:600;color:${rate > 0 ? UP_COLOR : rate < 0 ? DOWN_COLOR : "#6b7684"}`;
   rateEl.textContent = `${rate > 0 ? "+" : ""}${rate.toFixed(2)}%`;
+  el.dataset.chartLabel = "1";
   el.append(priceEl, rateEl);
   container.appendChild(el);
 
@@ -235,6 +237,9 @@ const NEWS_COLOR = "#10b981";
 const SELECTED_COLOR = "#6366f1";
 /** 알약(키워드)을 다는 날의 수 — 화면에 보이는 구간에서 거래대금이 가장 크게 몰린 날 */
 const HIGHLIGHT_DAYS = 3;
+const MINOR_COLOR = "#8b95a1";
+/** 작은 날 글자가 놓이는 세 줄의 위쪽 위치(px). 알약 두 줄(2~45px) 바로 아래 */
+const MINOR_ROWS = [49, 62, 75];
 
 /**
  * 뉴스가 있는 날을 가격 칸 맨 아래 한 줄에 점으로 찍고, 그중 거래대금이 평소(직전 20일 평균)보다
@@ -284,6 +289,16 @@ export function addNewsLane(
     };
     // 알약은 두 줄까지 쓴다. 윗줄에서 앞 알약과 겹치면 아랫줄로 내린다
     const rowRight = [-Infinity, -Infinity];
+    // 작은 날 글자가 최고가·최저가·현재가 글자를 덮지 않도록 그 자리들을 먼저 알아 둔다
+    const box = container.getBoundingClientRect();
+    const taken = [...container.querySelectorAll<HTMLElement>("[data-chart-label]")]
+      .filter((el) => el.style.visibility === "visible")
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left - box.left, right: r.right - box.left, top: r.top - box.top, bottom: r.bottom - box.top };
+      });
+    const minorRight = MINOR_ROWS.map(() => -Infinity);
+    const minor: { item: (typeof items)[number]; x: number }[] = [];
     for (const item of visible) {
       const x = chart.timeScale().timeToCoordinate(item.date);
       if (x === null || x < 0 || x > plotWidth) continue;
@@ -293,6 +308,7 @@ export function addNewsLane(
       if (selected) put(`left:${x}px;top:48px;width:1px;height:${laneY - 48}px;background:${SELECTED_COLOR};opacity:.35`);
       const size = selected ? 11 : big ? 9 : 5;
       put(`left:${x - size / 2}px;top:${laneY - size / 2}px;width:${size}px;height:${size}px;border-radius:50%;background:${color};opacity:${selected || big ? 1 : 0.5}`);
+      if (!big && item.keyword && !selected) minor.push({ item, x });
       if (!big || !item.keyword) continue;
       const pill = put(
         `top:2px;height:20px;padding:0 8px;border-radius:10px;font-size:11px;line-height:20px;font-weight:700;white-space:nowrap;pointer-events:auto;cursor:pointer;` +
@@ -318,6 +334,42 @@ export function addNewsLane(
       if (!selected && end > pillTop + 22) {
         put(`left:${x}px;top:${pillTop + 21}px;width:0;height:${end - pillTop - 21}px;border-left:1px dashed ${NEWS_COLOR};opacity:.7`);
       }
+    }
+    // 작은 날: 알약 아래 세 줄에 회색 글자로 키워드를 적고, 그날 봉 꼭대기까지 옅은 점선으로 잇는다
+    for (const { item, x } of minor) {
+      const label = put(
+        `font-size:10px;line-height:12px;font-weight:500;white-space:nowrap;color:${MINOR_COLOR};pointer-events:auto;cursor:pointer`
+      );
+      label.textContent = item.keyword!.length > 9 ? `${item.keyword!.slice(0, 9)}…` : item.keyword;
+      label.addEventListener("click", () => onSelect(item.date));
+      const width = label.offsetWidth;
+      const left = Math.max(2, Math.min(x - width / 2, plotWidth - width - 2));
+      const row = MINOR_ROWS.findIndex(
+        (top, r) =>
+          left >= minorRight[r] + 5 &&
+          !taken.some((t) => left < t.right + 4 && left + width > t.left - 4 && top < t.bottom + 2 && top + 12 > t.top - 2)
+      );
+      if (row < 0) {
+        label.remove();
+        continue;
+      }
+      const top = MINOR_ROWS[row];
+      label.style.left = `${left}px`;
+      label.style.top = `${top}px`;
+      minorRight[row] = left + width;
+      const high = series.priceToCoordinate(candles[item.index].high);
+      if (high === null) continue;
+      const end = high - 5;
+      // 글자가 옆으로 밀려 그날 바로 위에 있지 않으면 선을 한 번 꺾는다
+      const from = Math.max(left + 2, Math.min(x, left + width - 2));
+      const line = `border-color:${MINOR_COLOR};opacity:.55`;
+      let startY = top + 13;
+      if (from !== x) {
+        put(`left:${Math.min(from, x)}px;top:${startY + 3}px;width:${Math.abs(x - from)}px;height:0;border-top:1px dotted;${line}`);
+        put(`left:${from}px;top:${startY}px;width:0;height:3px;border-left:1px dotted;${line}`);
+        startY += 3;
+      }
+      if (end > startY) put(`left:${x}px;top:${startY}px;width:0;height:${end - startY}px;border-left:1px dotted;${line}`);
     }
   };
   const schedule = () => {
