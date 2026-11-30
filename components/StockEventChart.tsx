@@ -9,6 +9,9 @@ import {
   dailyChartOptions,
   addCandleSeries,
   addVolumeSeries,
+  addMovingAverages,
+  addHighLowLabels,
+  MOVING_AVERAGES,
   useDailyChartData,
 } from "@/lib/dailyChart";
 
@@ -68,7 +71,9 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
 
     const series = addCandleSeries(chart, candles);
     seriesRef.current = series;
+    addMovingAverages(chart, candles);
     addVolumeSeries(chart, candles);
+    const removeHighLow = addHighLowLabels(chart, series, candles, containerRef.current);
 
     markersRef.current = createSeriesMarkers(series, []);
 
@@ -104,6 +109,7 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
     return () => {
       window.removeEventListener("resize", handleResize);
       observer.disconnect();
+      removeHighLow();
       chart.unsubscribeClick(selectSummary);
       chart.remove();
       chartRef.current = null;
@@ -241,6 +247,14 @@ export default function StockEventChart({ code, name, chartHeight = "min(360px, 
                 className={fill ? "absolute inset-0" : "w-full"}
                 style={fill ? undefined : { height: candles && candles.length > 0 ? chartHeight : 0 }}
               />
+              {candles && candles.length > 0 && (
+                <p className="pointer-events-none absolute left-1 top-1 z-10 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                  이동평균선
+                  {MOVING_AVERAGES.map((ma) => (
+                    <span key={ma.days} className="tabular-nums font-medium" style={{ color: ma.color }}>{ma.days}</span>
+                  ))}
+                </p>
+              )}
               {!loading && !error && activeDate && (
                 <svg ref={connectorRef} aria-hidden="true" className="pointer-events-none absolute left-0 -top-4 z-10 w-full overflow-visible" style={{ height: "calc(100% + 16px)", visibility: "hidden" }}>
                   <line y1="0" stroke="#a5b4fc" strokeWidth="1" />
