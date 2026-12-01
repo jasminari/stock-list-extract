@@ -305,10 +305,15 @@ export function addNewsLane(
       const selected = item.date === active;
       const big = highlighted.has(item.date);
       const color = selected ? SELECTED_COLOR : NEWS_COLOR;
-      if (selected) put(`left:${x}px;top:48px;width:1px;height:${laneY - 48}px;background:${SELECTED_COLOR};opacity:.35`);
+      // 고른 날: 키워드가 있으면 글자·알약에서 내려오는 선이 봉 위쪽을 맡고, 여기서는 봉에서 뉴스 줄까지만 긋는다
+      if (selected) {
+        const selectedHigh = item.keyword ? series.priceToCoordinate(candles[item.index].high) : null;
+        const from = selectedHigh === null ? 48 : selectedHigh;
+        if (laneY > from) put(`left:${x}px;top:${from}px;width:1px;height:${laneY - from}px;background:${SELECTED_COLOR};opacity:.35`);
+      }
       const size = selected ? 11 : big ? 9 : 5;
       put(`left:${x - size / 2}px;top:${laneY - size / 2}px;width:${size}px;height:${size}px;border-radius:50%;background:${color};opacity:${selected || big ? 1 : 0.5}`);
-      if (!big && item.keyword && !selected) minor.push({ item, x });
+      if (!big && item.keyword) minor.push({ item, x });
       if (!big || !item.keyword) continue;
       const pill = put(
         `top:2px;height:20px;padding:0 8px;border-radius:10px;font-size:11px;line-height:20px;font-weight:700;white-space:nowrap;pointer-events:auto;cursor:pointer;` +
@@ -331,14 +336,17 @@ export function addNewsLane(
       const high = series.priceToCoordinate(candles[item.index].high);
       const isLast = item.index === candles.length - 1;
       const end = high === null ? 22 : high - (isLast ? 54 : 5);
-      if (!selected && end > pillTop + 22) {
-        put(`left:${x}px;top:${pillTop + 21}px;width:0;height:${end - pillTop - 21}px;border-left:1px dashed ${NEWS_COLOR};opacity:.7`);
+      if (end > pillTop + 22) {
+        put(`left:${x}px;top:${pillTop + 21}px;width:0;height:${end - pillTop - 21}px;border-left:1px dashed ${selected ? SELECTED_COLOR : NEWS_COLOR};opacity:.7`);
       }
     }
     // 작은 날: 알약 아래 세 줄에 회색 글자로 키워드를 적고, 그날 봉 꼭대기까지 옅은 점선으로 잇는다
+    // 고른 날의 글자는 사라지지 않게 가장 먼저 자리를 잡고, 보라색으로 진하게 바꾼다
+    minor.sort((a, b) => Number(b.item.date === active) - Number(a.item.date === active));
     for (const { item, x } of minor) {
+      const selected = item.date === active;
       const label = put(
-        `font-size:10px;line-height:12px;font-weight:500;white-space:nowrap;color:${MINOR_COLOR};pointer-events:auto;cursor:pointer`
+        `font-size:10px;line-height:12px;font-weight:${selected ? 700 : 500};white-space:nowrap;color:${selected ? SELECTED_COLOR : MINOR_COLOR};pointer-events:auto;cursor:pointer`
       );
       label.textContent = item.keyword!.length > 9 ? `${item.keyword!.slice(0, 9)}…` : item.keyword;
       label.addEventListener("click", () => onSelect(item.date));
@@ -362,7 +370,7 @@ export function addNewsLane(
       const end = high - 5;
       // 글자가 옆으로 밀려 그날 바로 위에 있지 않으면 선을 한 번 꺾는다
       const from = Math.max(left + 2, Math.min(x, left + width - 2));
-      const line = `border-color:${MINOR_COLOR};opacity:.55`;
+      const line = selected ? `border-color:${SELECTED_COLOR};opacity:.9` : `border-color:${MINOR_COLOR};opacity:.55`;
       let startY = top + 13;
       if (from !== x) {
         put(`left:${Math.min(from, x)}px;top:${startY + 3}px;width:${Math.abs(x - from)}px;height:0;border-top:1px dotted;${line}`);
