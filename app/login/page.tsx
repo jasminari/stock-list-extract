@@ -57,7 +57,7 @@ export default function LoginPage() {
       <div className="w-full lg:w-1/2 flex flex-col bg-background">
         <div className="px-8 py-6">
           <Link href="/" className="text-lg font-bold text-foreground tracking-tight">
-            StockExtract
+            Upswing
           </Link>
         </div>
 
