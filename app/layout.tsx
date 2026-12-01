@@ -7,8 +7,8 @@ import "./globals.css";
 const GA_ID = process.env.NEXT_PUBLIC_GA_ID;
 
 export const metadata: Metadata = {
-  title: "Stock List Extract",
-  description: "Stock List Extract Application",
+  title: "Upswing - 오늘 오른 종목, 왜 올랐는지까지",
+  description: "장 마감 후 급등주를 자동으로 모으고 특징주 기사를 찾아 상승이유를 정리합니다.",
   manifest: "/manifest.webmanifest",
   icons: {
     icon: "/icons/favicon-32.png",
@@ -17,7 +17,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "StockExtract",
+    title: "Upswing",
   },
 };
 
