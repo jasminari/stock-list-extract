@@ -5,7 +5,7 @@
 - 운영: https://stock-list-extract.vercel.app (Vercel stock-list-extract)
 - dev: https://stock-list-extract-dev.vercel.app (별도 Vercel stock-list-extract-dev). 운영과 같은 전체 기능이 동작하고, 베타 기능을 운영에 합치기 전에 먼저 써보는 곳이다.
 - dev는 전용 DB(Neon `upswing-dev`)를 쓴다. 운영 DB(Supabase)에는 연결하지 않는다. dev DB에는 운영의 공개 종목 데이터 전체와 운영자 계정만 복사해 둔다. 다른 사용자의 계정·관심종목은 복사하지 않는다.
-- dev만 `PRIVATE_SITE=1`이다: 공개 화면 없이 전부 로그인이 필요하고, 이미 있는 계정만 로그인되며 새 가입은 받지 않는다. 운영에는 설정하지 않는다.
+- dev만 `PRIVATE_SITE=1`이다: 화면은 운영과 똑같이 열리지만(홈·차트는 로그인 없이 공개), 이미 있는 계정만 로그인되며 새 가입은 받지 않는다. 운영에는 설정하지 않는다.
 - dev의 `AUTH_SECRET`은 운영과 다른 값이다. 매일 수집은 운영 DB에만 쌓이므로 dev DB는 운영에서 복사해 와야 최신이 된다.
 - `/dev/market`은 `DEV_PREVIEW=1`일 때만 열리는 예전 고정 데이터 화면이다. 지금은 dev에도 설정하지 않는다.
 
