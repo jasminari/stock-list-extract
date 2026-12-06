@@ -87,6 +87,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           .limit(1);
 
         if (!dbUser) {
+          // PRIVATE_SITE=1 (dev 사이트): 이미 있는 계정만 로그인, 새 가입은 받지 않는다
+          if (process.env.PRIVATE_SITE === "1") return false;
           [dbUser] = await db
             .insert(users)
             .values({
