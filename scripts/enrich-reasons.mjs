@@ -1,13 +1,13 @@
 import {findRelatedMaterial} from './lib/related-material.mjs';
 import {summarizeRelated,saveRelatedMaterial} from './lib/related-material-store.mjs';
-import {summaryFetch} from './lib/summary-api.mjs';
+import {summaryFetch,summaryProvider} from './lib/summary-api.mjs';
 /**
  * 수집된 종목에 "특징주" 뉴스 기사 링크 + AI 상승이유 요약을 달아주는 스크립트
  *
  * 동작:
  *   1. 해당 날짜의 stock_entries 조회 (수동 입력 종목은 skip)
  *   2. 종목명·특징주 검색 → 회사 식별·재료·본문 근거로 후보 검증
- *   3. 공통 본문 추출기로 후보 비교 → OpenRouter LLM으로 { keyword, reason } 요약
+ *   3. 공통 본문 추출기로 후보 비교 → LLM(Gemini 또는 OpenRouter)으로 { keyword, reason } 요약
  *   4. stock_annotations에 source_url / source_title / keyword / reason 저장
  *
  * 실행:
@@ -19,7 +19,8 @@ import {summaryFetch} from './lib/summary-api.mjs';
  *   node scripts/enrich-reasons.mjs --no-ai          # 기사 링크만 (AI 요약 생략)
  *
  * 필요 env: POSTGRES_URL, NAVER_CLIENT_ID, NAVER_CLIENT_SECRET,
- *           OPENROUTER_API_KEY (AI 요약용), ENRICH_MODEL (선택, 기본 nemotron-3-super free)
+ *           AI 요약용 키: GEMINI_API_KEY (있으면 Gemini 우선, GEMINI_MODEL 로 모델 교체)
+ *           또는 OPENROUTER_API_KEY (무료 모델, ENRICH_MODEL 로 교체). 둘 다 있으면 Gemini 실패 시 OpenRouter 로 넘어감
  */
 
 import { readFileSync, writeFileSync } from "fs";
@@ -81,7 +82,7 @@ function getCollectionDateStr(now = new Date()) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// === AI 요약 (OpenRouter) ===
+// === AI 요약 (Gemini 우선, 없으면 OpenRouter — scripts/lib/summary-api.mjs) ===
 
 const DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning:free";
 
@@ -140,7 +141,7 @@ ${articleBody.slice(0, 10000)}`;
 
   if (!res.ok) {
     const body = await res.text().catch(() => "");
-    throw new Error(`OpenRouter ${res.status}: ${body.slice(0, 200)}`);
+    throw new Error(`Summary API ${res.status}: ${body.slice(0, 200)}`);
   }
 
   const data = await res.json();
@@ -241,9 +242,9 @@ export async function main() {
     process.exit(1);
   }
 
-  const AI = !NO_AI && !!process.env.OPENROUTER_API_KEY;
+  const AI = !NO_AI && !!summaryProvider();
   if (!AI && !NO_AI) {
-    log("OPENROUTER_API_KEY 가 없어 AI 요약 없이 기사 링크만 수집합니다.");
+    log("GEMINI_API_KEY / OPENROUTER_API_KEY 가 없어 AI 요약 없이 기사 링크만 수집합니다.");
   }
 
   const db = getDb();
