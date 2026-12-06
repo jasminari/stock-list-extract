@@ -108,7 +108,7 @@ node scripts/compare-news.mjs --date 20261019 --replay
 
 - `stock_business_profiles`에 종목코드·공시 접수번호별 요약, 출처, 근거를 별도 저장한다. 배포 시 `0007_add_business_profiles.sql` 마이그레이션이 필요하다.
 - 리스트 날짜까지 제출된 정기보고서의 사업 내용을 사용한다. 삼성전자우는 명시적으로 삼성전자 발행사 공시에 연결한다.
-- `enrich-reasons.mjs`는 채택 기사가 없는 종목에 DART 수집과 AI 사업 요약을 실행한다. 같은 공시 요약은 재사용하며, `--no-ai`에서는 사업 요약도 생성하지 않는다. DART_API_KEY와 OPENROUTER_API_KEY가 필요하다.
+- `enrich-reasons.mjs`는 채택 기사가 없는 종목에 DART 수집과 AI 사업 요약을 실행한다. 같은 공시 요약은 재사용하며, `--no-ai`에서는 사업 요약도 생성하지 않는다. DART_API_KEY와 AI 요약 키(GEMINI_API_KEY 또는 OPENROUTER_API_KEY)가 필요하다. GEMINI_API_KEY가 있으면 Gemini를 먼저 쓰고, 실패하면 OpenRouter 무료 모델로 넘어간다.
 - 10월 19일의 51개 사업 소개는 DART 원문에서 직접 작성·검토하고 근거 문자열을 검증한 초기 데이터다. 자동 요약 API 호출 결과로 가장하지 않도록 `assistant-reviewed-dart-excerpt` 출처를 저장한다. 향후 자동 요약 API 실패 시 기존 소개를 유지한다.
 
 ```sh
