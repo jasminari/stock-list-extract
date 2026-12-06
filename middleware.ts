@@ -15,8 +15,7 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // PRIVATE_SITE=1 (dev 사이트): 공개 화면 없이 전부 로그인 필요
-  if (process.env.PRIVATE_SITE !== "1" && isPublic(req)) return NextResponse.next();
+  if (isPublic(req)) return NextResponse.next();
 
   const { auth } = await import("@/lib/auth");
   const session = await auth();
