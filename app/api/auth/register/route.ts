@@ -6,6 +6,9 @@ import { eq } from "drizzle-orm";
 
 export async function POST(req: NextRequest) {
   try {
+    if (process.env.PRIVATE_SITE === "1") {
+      return NextResponse.json({ error: "이 사이트는 가입을 받지 않습니다" }, { status: 403 });
+    }
     if (!isDbConfigured()) {
       return NextResponse.json(
         { error: "DB가 설정되지 않았습니다" },

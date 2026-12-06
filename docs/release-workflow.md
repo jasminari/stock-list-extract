@@ -3,17 +3,18 @@
 ## 환경
 
 - 운영: https://stock-list-extract.vercel.app (Vercel stock-list-extract)
-- dev: https://stock-list-extract-dev.vercel.app/dev/market (별도 Vercel stock-list-extract-dev)
-- dev만 `DEV_PREVIEW=1`. 운영 DB·DART·수집·인증 키를 dev로 복사하지 않는다.
-- 현재 dev는 공개 시장 데이터 fixture를 사용하는 읽기 전용 UI 검증 환경이다. 로그인·관심종목 쓰기·자동수집 전체 통합환경은 아니다. 해당 기능을 검증하려면 별도 테스트 DB와 테스트 계정을 먼저 구성한다.
-- `/dev/market`은 DEV_PREVIEW가 없는 운영에서 404다. dev의 데이터 쓰기 및 사용자 API는 차단한다. 기사 본문 GET만 허용한다.
+- dev: https://stock-list-extract-dev.vercel.app (별도 Vercel stock-list-extract-dev). 운영과 같은 전체 기능이 동작하고, 베타 기능을 운영에 합치기 전에 먼저 써보는 곳이다.
+- dev는 전용 DB(Neon `upswing-dev`)를 쓴다. 운영 DB(Supabase)에는 연결하지 않는다. dev DB에는 운영의 공개 종목 데이터 전체와 운영자 계정만 복사해 둔다. 다른 사용자의 계정·관심종목은 복사하지 않는다.
+- dev만 `PRIVATE_SITE=1`이다: 공개 화면 없이 전부 로그인이 필요하고, 이미 있는 계정만 로그인되며 새 가입은 받지 않는다. 운영에는 설정하지 않는다.
+- dev의 `AUTH_SECRET`은 운영과 다른 값이다. 매일 수집은 운영 DB에만 쌓이므로 dev DB는 운영에서 복사해 와야 최신이 된다.
+- `/dev/market`은 `DEV_PREVIEW=1`일 때만 열리는 예전 고정 데이터 화면이다. 지금은 dev에도 설정하지 않는다.
 
 ## 배포 순서
 
 1. 작업별 변경 파일과 최신 운영 커밋을 확인한다. 관계없는 미완료 파일을 릴리스에 포함하지 않는다.
 2. `npm run test:news`, `npm run test:push`, `npm run build`를 실행한다. 같은 검사가 GitHub Actions(`.github/workflows/quality.yml`)에서 모든 PR과 main·dev push마다 자동으로 실행된다. main에는 PR로만 합치고, 검사가 통과한 PR만 합친다.
 3. 일별 기사 처리는 `node scripts/enrich-reasons.mjs --date YYYYMMDD --dry --force --report <검증파일>`로 먼저 실행한다. 기사·자료 날짜, 동일 회사, 계획/완료, 테마 제외, DART 날짜를 확인한다.
-4. 개인 정보 없는 공개 종목 fixture만 dev에 갱신한다. dev 프로젝트로 명시적으로 link한 별도 릴리스 폴더에서 배포한다. `DEV_PREVIEW=1`이 dev에만 있는지 확인한다.
+4. 기능 브랜치를 PR로 dev에 합치면 dev 프로젝트에 자동 배포된다. DB 구조를 바꾸는 변경은 dev DB에 먼저 적용해 확인한다.
 5. dev 실제 화면에서 7열, 20종목, 우선순위, 원문 링크, 정렬, 모바일 표시를 확인하고 캡처를 남긴다. DB 변경은 트랜잭션 검증 후 rollback하여 기존 주석 불변을 확인한다.
 6. 추가형 migration을 먼저 적용한다. 검토한 일별 데이터는 별도 관련 재료 테이블에 반영하고 상승이유 주석을 덮어쓰지 않는다.
 7. 검사를 통과한 PR을 main에 합치면 Vercel이 운영에 자동 배포한다. 운영에 나가면 안 되는 미완성 기능은 관리자 전용 또는 미리보기 스위치 뒤에 둔 채로 합친다. DEV_PREVIEW를 운영에 설정하지 않는다.
